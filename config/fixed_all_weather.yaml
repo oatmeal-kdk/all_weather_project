@@ -1,0 +1,40 @@
+project_name: all_weather_project
+
+tickers:
+  - SPY
+  - TLT
+  - IEF
+  - GLD
+  - DBC
+
+start_date: "2007-01-01"
+end_date: "2026-01-01"
+initial_capital: 1000000
+rebalance_frequency: ME
+transaction_cost: 0.0005
+risk_free_rate: 0.0
+
+strategy:
+  name: Fixed All Weather
+  target_weights:
+    SPY: 0.30
+    TLT: 0.40
+    IEF: 0.15
+    GLD: 0.075
+    DBC: 0.075
+
+benchmarks:
+  - name: SPY 100%
+    target_weights:
+      SPY: 1.0
+  - name: 60/40
+    target_weights:
+      SPY: 0.60
+      TLT: 0.40
+  - name: Equal Weight
+    target_weights:
+      SPY: 0.20
+      TLT: 0.20
+      IEF: 0.20
+      GLD: 0.20
+      DBC: 0.20

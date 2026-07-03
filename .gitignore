@@ -1,0 +1,6 @@
+# Generated result data and figures
+results/
+
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
