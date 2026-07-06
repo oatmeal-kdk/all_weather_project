@@ -15,9 +15,8 @@ def save_backtest_results(
     reports_dir = output_path / "reports"
     daily_dir = output_path / "daily"
     weights_dir = output_path / "weights"
-    figures_dir = output_path / "figures"
 
-    for directory in (reports_dir, daily_dir, weights_dir, figures_dir):
+    for directory in (reports_dir, daily_dir, weights_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
     summary_table.to_csv(reports_dir / "performance_summary.csv")

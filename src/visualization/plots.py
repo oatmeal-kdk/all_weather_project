@@ -1,9 +1,17 @@
+import os
+import tempfile
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "all_weather_project_matplotlib"))
+
+import matplotlib
 import pandas as pd
 
 from src.evaluation.metrics import drawdown
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
 
 
 def _ensure_parent_dir(save_path: str | Path | None) -> None:
@@ -13,8 +21,9 @@ def _ensure_parent_dir(save_path: str | Path | None) -> None:
 
 def _show_and_close(fig: plt.Figure) -> None:
     """Display a figure without blocking CLI backtest completion."""
-    plt.show(block=False)
-    plt.pause(0.001)
+    if matplotlib.get_backend().lower() != "agg":
+        plt.show(block=False)
+        plt.pause(0.001)
     plt.close(fig)
 
 

@@ -14,6 +14,15 @@ rebalance_frequency: ME
 transaction_cost: 0.0005
 risk_free_rate: 0.0
 
+data:
+  raw_prices_path: data/raw/prices.csv
+  processed_returns_path: data/processed/returns.csv
+
+plots:
+  save_equity_curve: true
+  save_underwater: true
+  plot_weight_strategies: []
+
 strategy:
   name: Fixed All Weather
   target_weights:

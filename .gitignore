@@ -1,5 +1,6 @@
 # Generated result data and figures
 results/
+/data/
 
 # Python runtime artifacts
 __pycache__/
