@@ -21,7 +21,9 @@ data:
 plots:
   save_equity_curve: true
   save_underwater: true
-  plot_weight_strategies: []
+  plot_weight_strategies:
+    - Risk Parity
+    - HRP
 
 strategy:
   name: Fixed All Weather
@@ -47,3 +49,16 @@ benchmarks:
       IEF: 0.20
       GLD: 0.20
       DBC: 0.20
+
+risk_parity:
+  enabled: true
+  name: Risk Parity
+  lookback_window: 252
+  min_weight: 0.0
+  max_weight: 1.0
+
+hrp:
+  enabled: true
+  name: HRP
+  lookback_window: 252
+  linkage_method: single

@@ -3,3 +3,5 @@ numpy<2
 matplotlib
 yfinance
 pyyaml
+scipy<1.17
+pytest

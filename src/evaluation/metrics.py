@@ -9,11 +9,12 @@ def cumulative_return(equity_curve: pd.Series) -> float:
     return float(equity_curve.iloc[-1] / equity_curve.iloc[0] - 1.0)
 
 
-def cagr(equity_curve: pd.Series, periods_per_year: int = 252) -> float:
+def cagr(equity_curve: pd.Series, periods_per_year: int = 252, elapsed_periods: int | None = None) -> float:
     """Calculate annualized compound growth rate."""
     if equity_curve.empty:
         raise ValueError("equity_curve must not be empty.")
-    years = len(equity_curve) / periods_per_year
+    period_count = elapsed_periods if elapsed_periods is not None else max(len(equity_curve) - 1, 0)
+    years = period_count / periods_per_year
     if years <= 0:
         return np.nan
     return float((equity_curve.iloc[-1] / equity_curve.iloc[0]) ** (1.0 / years) - 1.0)
@@ -49,12 +50,12 @@ def max_drawdown(equity_curve: pd.Series) -> float:
     return float(drawdown(equity_curve).min())
 
 
-def calmar_ratio(equity_curve: pd.Series) -> float:
+def calmar_ratio(equity_curve: pd.Series, elapsed_periods: int | None = None) -> float:
     """Calculate Calmar ratio."""
     mdd = abs(max_drawdown(equity_curve))
     if mdd == 0 or np.isnan(mdd):
         return np.nan
-    return float(cagr(equity_curve) / mdd)
+    return float(cagr(equity_curve, elapsed_periods=elapsed_periods) / mdd)
 
 
 def average_daily_turnover(turnover: pd.Series) -> float:
@@ -95,11 +96,11 @@ def performance_summary(result: dict[str, object], risk_free_rate: float = 0.0) 
     return pd.Series(
         {
             "Cumulative Return": cumulative_return(equity_curve),
-            "CAGR": cagr(equity_curve),
+            "CAGR": cagr(equity_curve, elapsed_periods=len(returns)),
             "Volatility": volatility(returns),
             "Sharpe Ratio": sharpe_ratio(returns, risk_free_rate=risk_free_rate),
             "MDD": max_drawdown(equity_curve),
-            "Calmar Ratio": calmar_ratio(equity_curve),
+            "Calmar Ratio": calmar_ratio(equity_curve, elapsed_periods=len(returns)),
             "Average Daily Turnover": average_daily_turnover(turnover),
             "Average Rebalance Turnover": average_rebalance_turnover(turnover),
             "Annualized Turnover": annualized_turnover(turnover),

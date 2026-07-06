@@ -1,9 +1,12 @@
 from pathlib import Path
 
+from src.data.cache_validation import is_returns_cache_valid
 from src.data.price_data import calculate_returns, download_price_data
 from src.data.storage import load_returns, save_prices, save_returns
 from src.evaluation.benchmark import run_strategy_comparison
 from src.strategies.fixed_weight import FixedWeightStrategy
+from src.strategies.hrp import HRPStrategy
+from src.strategies.risk_parity import RiskParityStrategy
 from src.utils.config_loader import load_config
 from src.utils.naming import safe_filename
 from src.visualization.plots import plot_equity_curves, plot_underwater, plot_weights
@@ -19,11 +22,17 @@ def main() -> None:
     prices_path = project_root / data_config["raw_prices_path"]
     returns_path = project_root / data_config["processed_returns_path"]
 
-    if returns_path.exists():
+    cache_valid, cache_reason = is_returns_cache_valid(
+        returns_path=returns_path,
+        tickers=config["tickers"],
+        start_date=config["start_date"],
+        end_date=config["end_date"],
+    )
+    if cache_valid:
         returns = load_returns(returns_path)
         print(f"Loaded returns from {returns_path} shape={returns.shape}")
     else:
-        print(f"Return data file not found: {returns_path}")
+        print(f"Return cache invalid: {cache_reason}")
         print("Downloading price data and calculating returns.")
         prices = download_price_data(
             tickers=config["tickers"],
@@ -49,6 +58,27 @@ def main() -> None:
         for benchmark in config.get("benchmarks", [])
     ]
     strategies = [fixed_all_weather, *benchmark_strategies]
+
+    risk_parity_config = config.get("risk_parity", {})
+    if risk_parity_config.get("enabled", False):
+        strategies.append(
+            RiskParityStrategy(
+                lookback_window=int(risk_parity_config.get("lookback_window", 252)),
+                min_weight=float(risk_parity_config.get("min_weight", 0.0)),
+                max_weight=float(risk_parity_config.get("max_weight", 1.0)),
+                name=risk_parity_config.get("name", "Risk Parity"),
+            )
+        )
+
+    hrp_config = config.get("hrp", {})
+    if hrp_config.get("enabled", False):
+        strategies.append(
+            HRPStrategy(
+                lookback_window=int(hrp_config.get("lookback_window", 252)),
+                linkage_method=hrp_config.get("linkage_method", "single"),
+                name=hrp_config.get("name", "HRP"),
+            )
+        )
 
     summary_table, results = run_strategy_comparison(
         returns=returns,
