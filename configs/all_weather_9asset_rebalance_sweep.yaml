@@ -1,0 +1,83 @@
+project_name: all_weather_project
+run_name: all_weather_9asset_rebalance_sweep
+output_dir: results/all_weather_9asset_rebalance_sweep
+
+tickers:
+  - SPY
+  - EFA
+  - VWO
+  - IEF
+  - TIP
+  - LQD
+  - GLD
+  - DBC
+  - VNQ
+
+start_date: "2007-01-01"
+end_date: "2026-01-01"
+initial_capital: 1000000
+lookback_window: 252
+transaction_cost: 0.001
+risk_free_rate: 0.0
+
+rebalance_frequencies:
+  - monthly
+  - quarterly
+  - semiannual
+  - annual
+
+data:
+  raw_prices_path: data/raw/all_weather_9asset_prices.csv
+  processed_returns_path: data/processed/all_weather_9asset_returns.csv
+
+plots:
+  save_equity_curve: true
+  save_underwater: true
+  output_subdir: plots
+  plot_weight_strategies:
+    - Risk Parity
+    - HRP
+
+fixed_weights: &fixed_all_weather_9asset_weights
+  SPY: 0.20
+  EFA: 0.07
+  VWO: 0.03
+  IEF: 0.20
+  TIP: 0.15
+  LQD: 0.10
+  GLD: 0.10
+  DBC: 0.075
+  VNQ: 0.075
+
+strategy:
+  name: Fixed All Weather 9 Asset
+  fixed_weights: *fixed_all_weather_9asset_weights
+
+benchmarks:
+  - name: SPY 100%
+    target_weights:
+      SPY: 1.0
+  - name: Equal Weight
+    target_weights:
+      SPY: 0.1111111111111111
+      EFA: 0.1111111111111111
+      VWO: 0.1111111111111111
+      IEF: 0.1111111111111111
+      TIP: 0.1111111111111111
+      LQD: 0.1111111111111111
+      GLD: 0.1111111111111111
+      DBC: 0.1111111111111111
+      VNQ: 0.1111111111111111
+
+risk_parity:
+  enabled: true
+  name: Risk Parity
+  lookback_window: 252
+  min_weight: 0.0
+  max_weight: 1.0
+
+hrp:
+  enabled: true
+  name: HRP
+  lookback_window: 252
+  linkage_method: single

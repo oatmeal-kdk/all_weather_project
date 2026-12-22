@@ -19,7 +19,12 @@ def save_backtest_results(
     for directory in (reports_dir, daily_dir, weights_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
+    summary_table.to_csv(output_path / "metrics.csv")
     summary_table.to_csv(reports_dir / "performance_summary.csv")
+
+    equity_curves: dict[str, pd.Series] = {}
+    turnovers: dict[str, pd.Series] = {}
+    weights_by_strategy: dict[str, pd.DataFrame] = {}
 
     for strategy_name, result in results.items():
         safe_name = safe_filename(strategy_name)
@@ -33,6 +38,10 @@ def save_backtest_results(
         if not isinstance(weights, pd.DataFrame):
             raise TypeError("weights must be a pandas DataFrame.")
 
+        equity_curves[strategy_name] = equity_curve.rename(strategy_name)
+        turnovers[strategy_name] = turnover.rename(strategy_name)
+        weights_by_strategy[strategy_name] = weights
+
         daily = pd.DataFrame(
             {
                 "return": returns,
@@ -42,3 +51,7 @@ def save_backtest_results(
         )
         daily.to_csv(daily_dir / f"{safe_name}_daily.csv")
         weights.to_csv(weights_dir / f"{safe_name}_weights.csv")
+
+    pd.concat(equity_curves, axis=1).to_csv(output_path / "equity_curves.csv")
+    pd.concat(turnovers, axis=1).to_csv(output_path / "turnover.csv")
+    pd.concat(weights_by_strategy, axis=1).to_csv(output_path / "weights.csv")

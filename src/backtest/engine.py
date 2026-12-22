@@ -18,6 +18,8 @@ class BacktestEngine:
     rebalance_frequency: str = "ME"
     initial_capital: float = 1_000_000.0
     transaction_cost: float = 0.0005
+    evaluation_start_date: str | pd.Timestamp | None = None
+    lookback_window: int | None = None
 
     def __post_init__(self) -> None:
         if self.returns.empty:
@@ -28,8 +30,15 @@ class BacktestEngine:
             raise ValueError("transaction_cost must be non-negative.")
         if not isinstance(self.returns.index, pd.DatetimeIndex):
             raise TypeError("returns.index must be a DatetimeIndex.")
+        if self.lookback_window is not None and self.lookback_window < 0:
+            raise ValueError("lookback_window must be non-negative.")
 
         self.returns = self.returns.sort_index()
+        if self.evaluation_start_date is not None:
+            evaluation_start = pd.Timestamp(self.evaluation_start_date)
+            if evaluation_start not in self.returns.index:
+                raise ValueError("evaluation_start_date must be present in returns.index.")
+            self.evaluation_start_date = evaluation_start
 
     def _normalize_weights(self, weights: pd.Series) -> pd.Series:
         """Align weights to return columns and normalize to sum to one."""
@@ -53,26 +62,21 @@ class BacktestEngine:
             raise ValueError("Weight sum is zero after alignment.")
         return aligned / weight_sum
 
-    def _get_fallback_weight_array(self) -> np.ndarray:
-        """Return equal weights when a strategy cannot produce weights yet."""
-        return np.full(len(self.returns.columns), 1.0 / len(self.returns.columns), dtype=float)
-
-    def _get_fallback_weights(self) -> pd.Series:
-        """Return equal weights when a strategy cannot produce weights yet."""
-        return pd.Series(self._get_fallback_weight_array(), index=self.returns.columns, dtype=float)
-
     def _get_strategy_weight_array(
         self,
         date: pd.Timestamp,
         historical_returns: pd.DataFrame,
         current_weights: np.ndarray | None,
     ) -> np.ndarray:
-        """Return strategy weights, falling back if required history is unavailable."""
+        """Return strategy weights using only history before the target date."""
         requires_history = getattr(self.strategy, "requires_history", False)
         min_history_window = getattr(self.strategy, "min_history_window", 0)
 
         if requires_history and len(historical_returns) < min_history_window:
-            return self._get_fallback_weight_array()
+            raise ValueError(
+                f"{self.strategy.name} requires at least {min_history_window} historical return rows "
+                f"before {date.date()}, got {len(historical_returns)}."
+            )
 
         current_weights_series = None
         if current_weights is not None:
@@ -98,11 +102,11 @@ class BacktestEngine:
 
     def _get_initial_weights(self) -> pd.Series:
         """Return initial weights for the first backtest date."""
-        first_date = self.returns.index[0]
-        empty_history = self.returns.iloc[:0]
+        first_date = self._evaluation_returns().index[0]
+        historical_returns = self._historical_window(first_date)
         return self._get_strategy_weights(
             date=first_date,
-            historical_returns=empty_history,
+            historical_returns=historical_returns,
             current_weights=None,
         )
 
@@ -115,22 +119,50 @@ class BacktestEngine:
             return None
         return self._normalize_weight_array(target_weights)
 
-    def _initial_equity_timestamp(self) -> pd.Timestamp:
+    def _initial_equity_timestamp(self, first_date: pd.Timestamp) -> pd.Timestamp:
         """Return a timestamp just before the first return observation."""
-        first_date = self.returns.index[0]
         initial_date = first_date - pd.Timedelta(days=1)
         while initial_date in self.returns.index:
             initial_date -= pd.Timedelta(days=1)
         return initial_date
 
+    def _evaluation_returns(self) -> pd.DataFrame:
+        """Return the investment period after the warm-up window."""
+        if self.evaluation_start_date is None:
+            return self.returns
+        evaluation_returns = self.returns.loc[pd.Timestamp(self.evaluation_start_date) :]
+        if evaluation_returns.empty:
+            raise ValueError("No returns available on or after evaluation_start_date.")
+        return evaluation_returns
+
+    def _history_window_length(self) -> int | None:
+        """Return the configured history length for rebalance calculations."""
+        if self.lookback_window is not None:
+            return self.lookback_window
+        strategy_window = getattr(self.strategy, "lookback_window", None)
+        if strategy_window is None:
+            return None
+        return int(strategy_window)
+
+    def _historical_window(self, date: pd.Timestamp) -> pd.DataFrame:
+        """Return prior rows only, excluding the rebalance date return."""
+        prior_returns = self.returns.loc[:date].iloc[:-1]
+        window_length = self._history_window_length()
+        if window_length is None or window_length <= 0:
+            return prior_returns
+        return prior_returns.tail(window_length)
+
     def run(self) -> dict[str, object]:
         """Run the strategy backtest and return daily results."""
-        rebalance_dates = get_rebalance_dates(self.returns, self.rebalance_frequency)
-        rebalance_positions = self.returns.index.get_indexer(rebalance_dates)
-        rebalance_mask = np.zeros(len(self.returns), dtype=bool)
+        evaluation_returns = self._evaluation_returns()
+        rebalance_dates = get_rebalance_dates(evaluation_returns, self.rebalance_frequency)
+        rebalance_positions = evaluation_returns.index.get_indexer(rebalance_dates)
+        rebalance_mask = np.zeros(len(evaluation_returns), dtype=bool)
         rebalance_mask[rebalance_positions[rebalance_positions >= 0]] = True
+        if len(rebalance_mask) > 0:
+            rebalance_mask[0] = False
 
-        returns_values = self.returns.to_numpy(dtype=float)
+        returns_values = evaluation_returns.to_numpy(dtype=float)
         if not np.all(np.isfinite(returns_values)):
             raise ValueError("returns must contain only finite values.")
 
@@ -142,21 +174,23 @@ class BacktestEngine:
         equity_values[0] = float(self.initial_capital)
 
         static_target_weights = self._get_static_target_weight_array()
-        current_weights = static_target_weights.copy() if static_target_weights is not None else None
+        first_date = evaluation_returns.index[0]
+        if static_target_weights is None:
+            current_weights = self._get_strategy_weight_array(
+                date=first_date,
+                historical_returns=self._historical_window(first_date),
+                current_weights=None,
+            )
+        else:
+            current_weights = static_target_weights.copy()
 
-        for i, date in enumerate(self.returns.index):
+        for i, date in enumerate(evaluation_returns.index):
             turnover = 0.0
-            if current_weights is None:
-                current_weights = self._get_strategy_weight_array(
-                    date=date,
-                    historical_returns=self.returns.iloc[:0],
-                    current_weights=None,
-                )
-            elif rebalance_mask[i]:
+            if rebalance_mask[i]:
                 if static_target_weights is None:
                     new_weights = self._get_strategy_weight_array(
                         date=date,
-                        historical_returns=self.returns.iloc[:i],
+                        historical_returns=self._historical_window(date),
                         current_weights=current_weights,
                     )
                 else:
@@ -181,8 +215,9 @@ class BacktestEngine:
             weights_history[i] = beginning_weights
             turnover_history[i] = turnover
 
-        index = self.returns.index
-        equity_index = pd.DatetimeIndex([self._initial_equity_timestamp()]).append(index)
+        index = evaluation_returns.index
+        equity_index = pd.DatetimeIndex([self._initial_equity_timestamp(index[0])]).append(index)
+        warmup_days = int((self.returns.index < index[0]).sum())
         return {
             "strategy_name": self.strategy.name,
             "returns": pd.Series(portfolio_returns, index=index, name="return"),
@@ -191,4 +226,12 @@ class BacktestEngine:
             "equity_curve": pd.Series(equity_values, index=equity_index, name="equity_curve"),
             "weights": pd.DataFrame(weights_history, index=index, columns=self.returns.columns),
             "turnover": pd.Series(turnover_history, index=index, name="turnover"),
+            "metadata": {
+                "data_start_date": self.returns.index[0].date().isoformat(),
+                "evaluation_start_date": index[0].date().isoformat(),
+                "end_date": index[-1].date().isoformat(),
+                "lookback_window": self._history_window_length(),
+                "warmup_days": warmup_days,
+                "first_rebalance_date": index[0].date().isoformat(),
+            },
         }
